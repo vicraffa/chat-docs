@@ -1,0 +1,20 @@
+spring:
+  application:
+    name: chat-docs
+  main:
+    # Por enquanto é um programa de terminal, sem servidor web.
+    web-application-type: none
+    banner-mode: 'off'
+  ai:
+    model:
+      embedding: ollama
+      # O modelo que escreve as respostas (Gemini) entra na etapa 4.
+      chat: none
+    ollama:
+      base-url: http://localhost:11434
+      embedding:
+        model: bge-m3
+
+logging:
+  level:
+    root: warn

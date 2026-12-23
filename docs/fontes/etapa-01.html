@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="pt-BR">
+<head><meta charset="utf-8"><title>Etapa 1: embeddings e similaridade</title><link rel="stylesheet" href="estilo.css"></head>
+<body>
+<p class="etapa">chat-docs, etapa 1</p>
+<h1>Embeddings e similaridade</h1>
+<p class="resumo">Como o computador descobre que “férias” e “descanso remunerado” falam da mesma coisa.</p>
+
+<h2>Onde esta etapa se encaixa</h2>
+<p>O chat vai responder perguntas com base nos documentos de uma empresa. A técnica se chama <b>RAG</b>, sigla em inglês para “geração apoiada em busca”. Antes de a IA escrever, o sistema procura os trechos dos documentos que têm a ver com a pergunta e os entrega junto com ela.</p>
+<figure>
+<svg viewBox="0 0 640 92" width="100%">
+<defs><marker id="s" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="#5b6578"/></marker></defs>
+<g font-size="12.5" text-anchor="middle">
+<rect x="2" y="20" width="130" height="50" rx="6" fill="#eef2f6"/><text x="67" y="50">Pergunta</text>
+<rect x="170" y="20" width="130" height="50" rx="6" fill="#0b4f7d"/><text x="235" y="42" fill="#fff">Busca por</text><text x="235" y="58" fill="#fff">significado</text>
+<rect x="338" y="20" width="130" height="50" rx="6" fill="#eef2f6"/><text x="403" y="42">Trechos dos</text><text x="403" y="58">documentos</text>
+<rect x="506" y="20" width="130" height="50" rx="6" fill="#eef2f6"/><text x="571" y="42">IA escreve</text><text x="571" y="58">a resposta</text>
+</g>
+<g stroke="#5b6578" stroke-width="1.5" marker-end="url(#s)"><path d="M134 45H167"/><path d="M302 45H335"/><path d="M470 45H503"/></g>
+</svg>
+<figcaption>O caminho do RAG. Esta etapa constrói a base da caixa azul.</figcaption>
+</figure>
+<p>Uma busca comum procura palavras iguais. Ela falha aqui:</p>
+<ul>
+<li><b>Pergunta:</b> Quando posso tirar férias?</li>
+<li><b>Documento:</b> Todo funcionário tem direito a 30 dias de descanso remunerado por ano.</li>
+</ul>
+<p>As duas frases tratam do mesmo assunto, mas não têm nenhuma palavra em comum. Precisamos comparar <b>significados</b>.</p>
+
+<h2>O que é um embedding</h2>
+<p>Um embedding é uma lista de números que representa o significado de um texto. Quem cria essa lista é um modelo treinado com uma quantidade enorme de textos, no qual textos de sentido parecido recebem listas parecidas.</p>
+<div class="caixa"><p><b>Uma analogia:</b> pense em um mapa. Latitude e longitude são dois números que dizem onde uma cidade está, e cidades próximas têm números próximos. O embedding faz o mesmo com significados: dá a cada texto um endereço em um “mapa de assuntos”.</p></div>
+<p>Um mapa comum usa 2 números. O modelo que escolhemos, o <code>bge-m3</code>, usa <b>1.024</b>, porque significado tem muito mais nuances do que posição. Estes são os cinco primeiros números de “férias”, medidos neste projeto:</p>
+<pre>férias → [-0,0157  0,0082  -0,0482  -0,0246  -0,0358  ... mais 1.019 números]</pre>
+<p>Não tente ler um número isolado: nenhum deles quer dizer “trabalho” ou “descanso”. O sentido está no conjunto, e só aparece quando comparamos uma lista com outra. Em matemática, essa lista se chama <b>vetor</b>.</p>
+
+<h2>Como comparar dois vetores</h2>
+<p>Imagine cada vetor como uma seta saindo do mesmo ponto. Se duas setas apontam quase para o mesmo lado, os textos têm sentido parecido. A <b>similaridade de cosseno</b> transforma o ângulo entre elas em uma nota.</p>
+<figure>
+<svg viewBox="0 0 600 170" width="88%">
+<defs><marker id="a" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L8 4L0 8z" fill="#0b4f7d"/></marker><marker id="b" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L8 4L0 8z" fill="#c2571a"/></marker></defs>
+<g stroke-width="2.5" fill="none">
+<g stroke="#0b4f7d" marker-end="url(#a)"><path d="M40 125L135 50"/><path d="M250 125H350"/><path d="M500 80H580"/></g>
+<g stroke="#c2571a" marker-end="url(#b)"><path d="M40 125L150 75"/><path d="M250 125V30"/><path d="M500 80H420"/></g></g>
+<g font-size="12.5" text-anchor="middle"><text x="95" y="152">Mesma direção: perto de 1</text><text x="300" y="152">Sem relação: 0</text><text x="500" y="152">Direção oposta: −1</text></g>
+</svg>
+<figcaption>Quanto menor o ângulo entre as setas, maior a nota.</figcaption>
+</figure>
+<h3>A conta, com números pequenos</h3>
+<p>Vamos comparar A = [3, 4] e B = [4, 3]. Com 1.024 números a conta é a mesma, só mais longa.</p>
+<ol>
+<li><b>Multiplique os pares e some:</b> 3×4 + 4×3 = 24. Esse valor se chama produto escalar.</li>
+<li><b>Meça cada seta:</b> A tem tamanho √(3² + 4²) = 5, e B tem tamanho √(4² + 3²) = 5.</li>
+<li><b>Divida um pelo outro:</b> 24 ÷ (5 × 5) = <b>0,96</b>. As setas apontam quase para o mesmo lado.</li>
+</ol>
+<p>A divisão pelos tamanhos faz a nota depender só da direção. Assim, [1, 2] e [10, 20] recebem 1, porque apontam para o mesmo lado, embora uma seta seja dez vezes maior.</p>
+
+<h2>O código, parte por parte</h2>
+<h3>1. A conta do cosseno: <code>Similaridade.java</code></h3>
+<p>São os mesmos três passos de cima. O laço percorre os dois vetores uma vez e acumula as três somas.</p>
+<pre>for (int i = 0; i &lt; a.length; i++) {
+    produto += a[i] * b[i];          // passo 1
+    quadradosDeA += a[i] * a[i];     // passo 2, para A
+    quadradosDeB += b[i] * b[i];     // passo 2, para B
+}
+return produto / (Math.sqrt(quadradosDeA) * Math.sqrt(quadradosDeB));  // passo 3</pre>
+<p><b>Por que escrever à mão?</b> A partir da etapa 3, uma peça pronta do Spring AI fará essa conta, e na etapa 6 será o banco de dados. Fazer uma vez deixa claro o que eles calculam por dentro.</p>
+<p>O método também recusa vetores de tamanhos diferentes. Isso acontece quando se comparam embeddings de modelos diferentes, o que nunca faz sentido: cada modelo tem o seu próprio mapa.</p>
+
+<h3>2. Do texto ao vetor: <code>ComparadorDeFrases.java</code></h3>
+<pre>float[] vetorDaPergunta = modelo.embed(pergunta);
+List&lt;float[]&gt; vetoresDasFrases = modelo.embed(frases);</pre>
+<p>O <code>modelo</code> é um <code>EmbeddingModel</code>, a interface do Spring AI para qualquer modelo de embeddings. O método <code>embed</code> envia o texto ao Ollama por HTTP e devolve os 1.024 números. As frases vão todas juntas, em uma só chamada, o que evita uma ida e volta para cada uma.</p>
+<p>Depois, o código calcula a nota de cada frase e ordena da maior para a menor. Isso já é uma busca por significado em miniatura.</p>
+<p><b>Por que uma interface?</b> A classe não sabe que existe um Ollama. Trocar de modelo muda a configuração, e não este código.</p>
+
+<h3>3. Qual modelo usar: <code>application.yaml</code></h3>
+<pre>spring.ai:
+  model:
+    embedding: ollama
+    chat: none        # o Gemini entra na etapa 4
+  ollama:
+    base-url: http://localhost:11434
+    embedding:
+      model: bge-m3</pre>
+<p>Ao iniciar, o Spring lê esse trecho e cria o <code>EmbeddingModel</code> que o comparador recebe no construtor.</p>
+
+<h3>4. O programa: <code>TerminalDeComparacao.java</code></h3>
+<p>É só a parte que conversa com você: mostra seis frases de uma empresa fictícia, lê a pergunta e imprime as notas. Ela sai de cena quando as telas chegarem.</p>
+
+<h3>5. O Ollama no Docker: <code>compose.yaml</code></h3>
+<p>O Ollama é um programa que executa modelos de IA na sua máquina. O arquivo sobe dois serviços: <code>ollama</code>, que fica rodando, e <code>modelos</code>, que baixa o <code>bge-m3</code> e termina. O modelo fica guardado em um volume, então o download acontece uma vez só.</p>
+
+<h2 style="break-before: page">O resultado de verdade</h2>
+<p>Estas são as notas que o programa deu para “<b>Quando posso tirar férias?</b>”:</p>
+<table>
+<tr><th class="n">Nota</th><th>Frase</th></tr>
+<tr class="certa"><td class="n">0,568</td><td>Todo funcionário tem direito a 30 dias de descanso remunerado por ano.</td></tr>
+<tr><td class="n">0,524</td><td>O reembolso de viagens deve ser pedido em até 10 dias, com as notas fiscais.</td></tr>
+<tr><td class="n">0,501</td><td>O trabalho remoto é permitido até três vezes por semana.</td></tr>
+<tr><td class="n">0,441</td><td>O vale-refeição é depositado no primeiro dia útil do mês.</td></tr>
+<tr><td class="n">0,341</td><td>A cafeteria do térreo serve bolo de cenoura às sextas-feiras.</td></tr>
+<tr><td class="n">0,331</td><td>Para trocar a senha do computador, abra um chamado para o suporte de TI.</td></tr>
+</table>
+<p>A frase certa ficou em primeiro sem repetir nenhuma palavra da pergunta. Veja a melhor nota de outras perguntas:</p>
+<table>
+<tr><th>Pergunta</th><th>Frase em primeiro lugar</th><th class="n">Nota</th></tr>
+<tr><td>Esqueci minha senha, e agora?</td><td>Para trocar a senha do computador…</td><td class="n">0,664</td></tr>
+<tr><td>How many vacation days do I get?</td><td>Todo funcionário tem direito a 30 dias de descanso…</td><td class="n">0,643</td></tr>
+<tr><td>Posso trabalhar de casa?</td><td>O trabalho remoto é permitido…</td><td class="n">0,623</td></tr>
+<tr><td>Qual é a capital da França?</td><td>A cafeteria do térreo serve bolo…</td><td class="n">0,325</td></tr>
+</table>
+<h3>Três lições desses números</h3>
+<ul>
+<li><b>O idioma não atrapalha.</b> A pergunta em inglês achou a frase em português, porque o <code>bge-m3</code> foi treinado com muitos idiomas.</li>
+<li><b>Sempre existe um primeiro lugar.</b> Nenhuma frase fala da França, mas uma delas ficou no topo mesmo assim. O sinal é a nota baixa. Mais adiante, uma nota mínima vai permitir que o sistema diga “não encontrei”.</li>
+<li><b>A nota não é uma porcentagem de certeza.</b> Reembolso de viagens recebeu 0,524 na pergunta sobre férias, perto da frase certa. Compare as notas entre si, e não com um ideal de 1. Na etapa 5 vamos medir isso com cuidado.</li>
+</ul>
+
+<h2>Por que estas escolhas</h2>
+<table>
+<tr><th>Escolha</th><th>Motivo</th><th>O que custa</th></tr>
+<tr><td>Modelo local, no Ollama</td><td>É gratuito e sem limite de uso, e os documentos não saem do computador para virar embeddings.</td><td>Usa memória e processador da sua máquina.</td></tr>
+<tr><td><code>bge-m3</code></td><td>Entende português e lê textos de até 8 mil tokens (pedaços de palavra).</td><td>Ocupa 1,2 GB. Há modelos menores.</td></tr>
+<tr><td>Cosseno</td><td>É a medida mais comum para embeddings de texto e ignora o tamanho dos vetores.</td><td>Sozinho, não diz se a nota é boa o bastante.</td></tr>
+<tr><td>Terminal, sem tela</td><td>Mantém a atenção no conceito.</td><td>As telas só chegam na etapa 12.</td></tr>
+</table>
+
+<h2>O que os testes garantem</h2>
+<ul>
+<li><b>Cinco testes da conta</b>, sem usar IA: mesma direção dá 1, perpendicular dá 0, oposta dá −1, o exemplo deste PDF dá 0,96, e vetores incomparáveis são recusados.</li>
+<li><b>Dois testes com o modelo real</b>: “férias” encontra “descanso remunerado”, e a pergunta em inglês encontra a frase em português. Eles são pulados se o Ollama estiver parado.</li>
+</ul>
+
+<h2>Experimente</h2>
+<p>Na pasta do projeto, com o Docker aberto:</p>
+<pre>docker compose up -d
+docker compose wait modelos
+cd api
+.\mvnw -q spring-boot:run</pre>
+<ol>
+<li>Pergunte a mesma coisa de três jeitos diferentes. A ordem muda?</li>
+<li>Tente enganar o modelo com uma palavra de dois sentidos, como “Onde troco a <i>nota</i>?”.</li>
+<li>Troque uma frase da lista em <code>TerminalDeComparacao.java</code> e rode de novo.</li>
+</ol>
+
+<h2>Glossário</h2>
+<table>
+<tr><td><b>RAG</b></td><td>Buscar trechos relevantes e entregá-los à IA antes de ela responder.</td></tr>
+<tr><td><b>Embedding</b></td><td>Lista de números que representa o significado de um texto.</td></tr>
+<tr><td><b>Vetor</b></td><td>Lista ordenada de números. Pode ser vista como uma seta.</td></tr>
+<tr><td><b>Dimensões</b></td><td>Quantidade de números do vetor. No <code>bge-m3</code>, são 1.024.</td></tr>
+<tr><td><b>Similaridade de cosseno</b></td><td>Nota de −1 a 1 que mede se dois vetores apontam para o mesmo lado.</td></tr>
+<tr><td><b>Ollama</b></td><td>Programa que executa modelos de IA no seu computador.</td></tr>
+</table>
+<p><b>Próxima etapa:</b> documentos reais têm páginas, e não frases soltas. Vamos dividir o texto em trechos e ver por que o tamanho deles muda a qualidade da busca.</p>
+</body></html>
